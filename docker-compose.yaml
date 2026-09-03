@@ -4,7 +4,7 @@ services:
     container_name: issue_tracking_app
     ports:
       - "8000:8000"
-    restart: always
+#    restart: always  # ---> If this container stops or the machine restarts, start this same container again.
     env_file:
       - .env
     depends_on:
@@ -24,7 +24,7 @@ services:
     # https://python.plainenglish.io/unlock-async-email-magic-with-docker-compose-celery-flower-redis-in-django-rest-framework-drf-26d94da5ac49
     image: redis:7
     container_name: issue_tracking_redis
-    restart: always
+#    restart: always
 
   celery: # we also can configure celery-beat by creating aother containersame way. (see... above 2nd link)
     # copied same web code in this container also. because celery needs django code to run.
@@ -37,7 +37,7 @@ services:
     volumes:
       - .:/app  # mount your project for live reload
     command: celery -A celery_app.celery worker -l info
-    restart: always
+#    restart: always
     depends_on:
       - redis
       - database
