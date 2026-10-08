@@ -31,6 +31,8 @@ class Issue(Base):
     is_deleted = Column(Boolean, default=False)
 
     assigned_to_id = Column(Integer, ForeignKey("users.id"))
+    # Nullable only for legacy issues whose project was never recorded.
+    project_id = Column(Integer, ForeignKey("projects.id"), index=True)
     assigned_to = relationship("User", backref="assigned_issues")
 
     @staticmethod

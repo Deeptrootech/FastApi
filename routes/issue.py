@@ -1,121 +1,95 @@
-from typing import List
-
-from fastapi import APIRouter, Depends, HTTPException
-
+from fastapi import APIRouter, Depends, HTTPException, Query
 from database.database import get_db
 from dependency import is_authenticated
 from models.activity_logs import ActivityLog
-from models.issues import Issue, StatusEnum
-from models.projects import Project, ProjectMember
-from models.users import User
+from models.issues import Issue, PriorityEnum, StatusEnum
+from models.projects import ProjectMember
 from schema.activity import ResponseActivity
 from schema.issue import CreateIssue, ResponseIssue, ChangeIssueStatus, ResponseIssueList
+from services.access import require_project, require_issue
 from utils.activity_log import create_activity_log
 from utils.pagination import paginate
 
 router = APIRouter()
 
-
-@router.get("/issues/{issue_id}/activity/", dependencies=[Depends(is_authenticated)],
-            response_model=List[ResponseActivity])
-def get_issue_activities(issue_id: int, db=Depends(get_db)):
-    issue = db.query(Issue).filter(Issue.id == issue_id).first()
-    if not issue:
-        raise HTTPException(status_code=404, detail="Issue not found")
-
-    activities = db.query(ActivityLog).filter(ActivityLog.issue_id == issue_id).all()
-    return activities
+ALLOWED_TRANSITIONS = {
+    StatusEnum.OPEN: [StatusEnum.IN_PROGRESS],
+    StatusEnum.IN_PROGRESS: [StatusEnum.BLOCKED, StatusEnum.RESOLVED],
+    StatusEnum.BLOCKED: [StatusEnum.IN_PROGRESS],
+    StatusEnum.RESOLVED: [StatusEnum.CLOSED],
+}
 
 
-@router.get("/issues", dependencies=[Depends(is_authenticated)], response_model=ResponseIssueList)
-def list_issues(status: str, priority: str, assigned_to: int, limit=10, offset=0, db=Depends(get_db)):
-    issue_obj = db.query(Issue)
+@router.get("/issues", response_model=ResponseIssueList)
+def list_issues(project_id: int | None = None, status: StatusEnum | None = None,
+                priority: PriorityEnum | None = None, assigned_to: int | None = None,
+                limit: int = Query(10, ge=1, le=100), offset: int = Query(0, ge=0),
+                db=Depends(get_db), user=Depends(is_authenticated)):
+    query = Issue.get_active_issues_query(db)
+    if user.user_role != "admin":
+        query = query.join(ProjectMember, ProjectMember.project_id == Issue.project_id).filter(
+            ProjectMember.user_id == user.id)
+    if project_id is not None:
+        require_project(db, project_id, user)
+        query = query.filter(Issue.project_id == project_id)
     if status:
-        issue_obj = issue_obj.filter(Issue.status == status)
+        query = query.filter(Issue.status == status)
     if priority:
-        issue_obj = issue_obj.filter(Issue.priority == priority)
-    if assigned_to:
-        issue_obj = issue_obj.filter(Issue.assigned_to_id == assigned_to)
-    total, data = paginate(issue_obj, offset, limit)
+        query = query.filter(Issue.priority == priority)
+    if assigned_to is not None:
+        query = query.filter(Issue.assigned_to_id == assigned_to)
+    total, data = paginate(query.order_by(Issue.id.desc()), offset, limit)
     return {"total": total, "data": data}
 
 
+@router.get("/issues/{issue_id}", response_model=ResponseIssue)
+def get_issue(issue_id: int, db=Depends(get_db), user=Depends(is_authenticated)):
+    return require_issue(db, issue_id, user)
+
+
 @router.post("/projects/{project_id}/issues/", response_model=ResponseIssue)
-def create_issue(project_id: int, payload: CreateIssue, db=Depends(get_db), current_user=Depends(is_authenticated)):
-    """
-    - Only project members can create issues.
-    - Assigned member must belong to the project.
-    - Priority must be one of: low, medium, high.
-    """
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-
-    assigned_to = db.query(User).filter(User.id == payload.assigned_to).first()
-    if not assigned_to:
-        raise HTTPException(status_code=404, detail="Assigned user not found")
-
-    project_member = db.query(ProjectMember).filter(ProjectMember.user_id == assigned_to.id,
-                                                    ProjectMember.project_id == project.id).first()
-    if not project_member:
-        raise HTTPException(status_code=403, detail="Assigned User is not a member of the project")
-
-    project_member = db.query(ProjectMember).filter(ProjectMember.user_id == current_user.id,
-                                                    ProjectMember.project_id == project.id).first()
-    if not project_member:
-        raise HTTPException(status_code=403, detail="You are not a member of the project")
-
-    issue = Issue(title=payload.title, description=payload.description, priority=payload.priority,
-                  status=payload.status, assigned_to_id=payload.assigned_to)
+def create_issue(project_id: int, payload: CreateIssue, db=Depends(get_db), user=Depends(is_authenticated)):
+    require_project(db, project_id, user)
+    member = db.query(ProjectMember).filter_by(project_id=project_id, user_id=payload.assigned_to).first()
+    if member is None:
+        raise HTTPException(403, "Assigned user must be a project member")
+    if payload.status != StatusEnum.OPEN:
+        raise HTTPException(400, "New issues must start as open")
+    issue = Issue(project_id=project_id, title=payload.title, description=payload.description,
+                  priority=payload.priority, status=StatusEnum.OPEN, assigned_to_id=payload.assigned_to)
     db.add(issue)
+    db.flush()
+    create_activity_log(issue.id, "issue_created", user.id, f"Issue created by {user.name}", db)
     db.commit()
     db.refresh(issue)
-
-    create_activity_log(issue.id, "issue_created", current_user.id,
-                        f"Issue {issue.title} created by {current_user.name}", db)
     return issue
 
 
 @router.patch("/issues/{issue_id}/status", response_model=ResponseIssue)
-def change_issue_status(issue_id: int, rquest_data: ChangeIssueStatus, db=Depends(get_db),
-                        current_user=Depends(is_authenticated)):
-    """
-    Allowed transitions:
-
-    open → in_progress
-    in_progress → blocked or resolved
-    blocked → in_progress
-    resolved → closed
-    """
-    issue = db.query(Issue).filter(Issue.id == issue_id).first()
-    if not issue:
-        raise HTTPException(status_code=404, detail="Issue not found")
-
-    allowed_transition = {
-        StatusEnum.OPEN: [StatusEnum.IN_PROGRESS],
-        StatusEnum.IN_PROGRESS: [StatusEnum.BLOCKED, StatusEnum.RESOLVED],
-        StatusEnum.BLOCKED: [StatusEnum.IN_PROGRESS],
-        StatusEnum.RESOLVED: [StatusEnum.CLOSED]
-    }
-    if rquest_data.status not in allowed_transition.get(issue.status, []):
-        raise HTTPException(status_code=400, detail="Invalid status transition")
-
-    issue.status = rquest_data.status
-    db.add(issue)
+def change_status(issue_id: int, payload: ChangeIssueStatus, db=Depends(get_db), user=Depends(is_authenticated)):
+    issue = require_issue(db, issue_id, user)
+    previous = issue.status
+    if payload.status not in ALLOWED_TRANSITIONS.get(previous, []):
+        raise HTTPException(400, "Invalid status transition")
+    issue.status = payload.status
+    create_activity_log(issue.id, "status_changed", user.id, f"{previous.value} → {payload.status.value}", db)
     db.commit()
     db.refresh(issue)
-
-    create_activity_log(issue.id, "status_changed", current_user.id,
-                        f"status changed from {issue.status} ----> {rquest_data.status} ", db)
     return issue
 
 
-@router.delete("/issue/{issue_id}/delete", dependencies=[Depends(is_authenticated)])
-def delete_issue(issue_id: int, db=Depends(get_db)):
-    issue = Issue.get_active_issues_query(db).filter(Issue.id == issue_id).first()
-    if not issue:
-        raise HTTPException(status_code=404, detail="No Active Issue found")
+@router.get("/issues/{issue_id}/activity/", response_model=list[ResponseActivity])
+def list_activity(issue_id: int, db=Depends(get_db), user=Depends(is_authenticated)):
+    require_issue(db, issue_id, user)
+    return db.query(ActivityLog).filter_by(issue_id=issue_id).order_by(ActivityLog.id.desc()).all()
 
+
+@router.delete("/issues/{issue_id}")
+@router.delete("/issue/{issue_id}/delete", include_in_schema=False)
+def delete_issue(issue_id: int, db=Depends(get_db), user=Depends(is_authenticated)):
+    issue = require_issue(db, issue_id, user)
+    require_project(db, issue.project_id, user, owner_only=True)
     issue.is_deleted = True
+    create_activity_log(issue.id, "issue_deleted", user.id, f"Issue deleted by {user.name}", db)
     db.commit()
-    return {"message": "Issue deleted successfully"}
+    return {"message": "Issue deleted"}

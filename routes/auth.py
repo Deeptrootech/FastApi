@@ -1,14 +1,14 @@
-import token
-
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from sqlalchemy.orm import Session
 
 from authentication.jwt_auth import create_jwt_access_token
 from database.database import get_db
-from models.users import User
+from models.users import User, UserRoleEnum
 from schema.user import RegisterUser, LoginUser
 from utils.email_service import EmailService
 from utils.hashing import verify_password, get_password_hash
+from dependency import is_authenticated
+from schema.user import ResponseUser
 
 router = APIRouter()
 
@@ -39,7 +39,8 @@ def register(background_tasks: BackgroundTasks, payload: RegisterUser, db: Sessi
         name=payload.name,
         email=payload.email,
         hashed_password=hashed_password,
-        user_role=payload.user_role
+        # Public registration must never allow a user to make themselves admin.
+        user_role=UserRoleEnum.EMPLOYEE
     )
 
     try:
@@ -68,7 +69,12 @@ def register(background_tasks: BackgroundTasks, payload: RegisterUser, db: Sessi
     }
 
 
-@router.get("/users")
+@router.get("/auth/me", response_model=ResponseUser)
+def current_user(user=Depends(is_authenticated)):
+    return user
+
+
+@router.get("/users", response_model=list[ResponseUser], dependencies=[Depends(is_authenticated)])
 def list_users(db=Depends(get_db)):
     users = db.query(User).all()
     return users

@@ -10,13 +10,13 @@ def create_user(email="test@test.com", password="123456"):
         "email": email,
         "password": password
     }
-    client.post("/auth/register", json=payload)
+    client.post("/api/v1/auth/register", json=payload)
     return payload
 
 
 # Register Success
 def test_register_success():
-    response = client.post("/auth/register", json={
+    response = client.post("/api/v1/auth/register", json={
         "name": "Deep",
         "email": "deep@test.com",
         "password": "123456"
@@ -28,7 +28,7 @@ def test_register_success():
 def test_login_success():
     user = create_user("login@test.com")
 
-    response = client.post("/auth/login", json={
+    response = client.post("/api/v1/auth/login", json={
         "email": user["email"],
         "password": user["password"]
     })
@@ -41,7 +41,7 @@ def test_login_success():
 def test_login_wrong_password():
     user = create_user("wrongpass@test.com")
 
-    response = client.post("/auth/login", json={
+    response = client.post("/api/v1/auth/login", json={
         "email": user["email"],
         "password": "wrong"
     })

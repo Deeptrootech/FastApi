@@ -1,18 +1,20 @@
 from typing import List
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from models.issues import PriorityEnum, StatusEnum
 
 
 class CreateIssue(BaseModel):
-    title: str
-    description: str
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(max_length=100)
     priority: PriorityEnum
-    status: StatusEnum
+    status: StatusEnum = StatusEnum.OPEN
     assigned_to: int
 
 
 class ResponseIssue(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    project_id: int | None
     id: int
     title: str
     description: str
@@ -27,4 +29,4 @@ class ResponseIssueList(BaseModel):
 
 
 class ChangeIssueStatus(BaseModel):
-    status: str
+    status: StatusEnum
