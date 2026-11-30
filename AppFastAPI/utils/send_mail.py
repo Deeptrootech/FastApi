@@ -1,9 +1,14 @@
+import asyncio
 from email.message import EmailMessage
 from aiosmtplib import send
+from logger import logger
+
+from utils.celery import celery_app
 
 
 # Background task to send the email
-async def send_register_success_email(to_email: str, username: str):
+@celery_app.task
+def send_register_success_email(to_email: str, username: str):
     """Function to send a login success email."""
     message = EmailMessage()
     message["From"] = "deep.pathak@trootech.com"  # Replace with your email
@@ -13,12 +18,14 @@ async def send_register_success_email(to_email: str, username: str):
         f"Hello {username},\n\nYou have successfully Registered your account.\n\nThank you!"
     )
 
-    # Replace with your SMTP settings
-    await send(
-        message,
-        hostname="smtp.gmail.com",  # e.g., smtp.gmail.com
-        port=465,
-        username="deep.pathak@trootech.com",
-        password="rocq tcwp abjh vblm",
-        use_tls=True,
-    )
+    try:
+        asyncio.run(send(
+            message,
+            hostname="smtp.gmail.com",  # e.g., smtp.gmail.com
+            port=465,
+            username="deep.pathak@trootech.com",
+            password="lhhe svyl cqhg pzbb",
+            use_tls=True,
+        ))
+    except Exception as e:
+        logger.error(f"Error Occured while connecting to SMTP : {e}")

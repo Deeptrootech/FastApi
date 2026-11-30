@@ -1,7 +1,7 @@
 """
 Pydantic schemas for user data
 """
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Union
 
 
@@ -10,17 +10,14 @@ class PostBase(BaseModel):
     title: str
     genre: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class GetPost(PostBase):
     id: Union[int, None]  # int | None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CreatePost(PostBase):
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

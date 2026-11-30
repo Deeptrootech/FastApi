@@ -3,8 +3,7 @@ Database connection and setup
 # https://medium.com/@kevinkoech265/a-guide-to-connecting-postgresql-and-pythons-fast-api-from-installation-to-integration-825f875f9f7d
 """
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 # TODO: If you change here then also change same in alembic.ini -> sqlalchemy.url
 SQLALCHEMY_DATABASE_URL = "postgresql://deep:1234@localhost:5432/appfastapi_sqlalchemy"

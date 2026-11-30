@@ -2,7 +2,11 @@
 .ipynb_checkpoints
 .mypy_cache
 .vscode
-__pycache__
+__pycache__/
+*.pyc
+.venv/
+.env
+*.log
 .pytest_cache
 htmlcov
 dist
@@ -11,6 +15,7 @@ site
 coverage.xml
 .netlify
 test.db
+test_db.db
 log.txt
 Pipfile.lock
 env3.*

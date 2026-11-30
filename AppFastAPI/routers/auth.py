@@ -1,7 +1,9 @@
 """
 Login/Signup routes
 """
-from fastapi import APIRouter, HTTPException, Depends, status, BackgroundTasks, UploadFile, File, Form
+import os
+
+from fastapi import APIRouter, HTTPException, Depends, status, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from typing_extensions import Annotated
 from fastapi.security import OAuth2PasswordRequestForm
@@ -17,6 +19,7 @@ from database import get_db
 from utils.hashing import verify_password, hash_password
 
 router = APIRouter()
+EMAIL_NOTIFICATIONS_ENABLED = os.getenv("ENABLE_EMAIL_NOTIFICATIONS", "true").lower() == "true"
 
 
 # user: Annotated[OAuth2PasswordRequestForm, Depends()] ---> to loging with "Authorize" button (with Form input)
@@ -33,13 +36,21 @@ def login(user: Annotated[OAuth2PasswordRequestForm, Depends()], db: Session = D
 
     access_token = create_jwt_access_token({"sub": db_user.username})
     logger.info("Login Successfull..!!")
-    return {"access_token": access_token, "token_type": "bearer"}
+
+    # background task with celery
+    celery_task = {}
+    if EMAIL_NOTIFICATIONS_ENABLED:
+        try:
+            task = send_register_success_email.delay(db_user.email, db_user.username)
+            logger.info("Login Successfull..!! sending welcome main in background")
+            celery_task = {"task_id": task.id}
+        except Exception as e:
+            logger.error(f"SignUp Successfull..!! Failed to send welcome email: {str(e)}")
+    return {"access_token": access_token, "token_type": "bearer", **celery_task}
 
 
 @router.post("/signup")
 async def signup(
-        background_tasks: BackgroundTasks,
-
         # Handle file upload separately
         file_upload: Annotated[UploadFile, File(description="A file read as UploadFile")],
 
@@ -71,6 +82,14 @@ async def signup(
     db.refresh(new_user)
 
     access_token = create_jwt_access_token({"sub": new_user.username})
-    background_tasks.add_task(send_register_success_email, email, username)
-    logger.info("SignUp Successfull..!!")
-    return {"access_token": access_token, "token_type": "bearer"}
+
+    # background task with celery
+    celery_task = {}
+    if EMAIL_NOTIFICATIONS_ENABLED:
+        try:
+            task = send_register_success_email.delay(email, username)
+            logger.info("SignUp Successfull..!! sending welcome main in background")
+            celery_task = {"task_id": task.id}
+        except Exception as e:
+            logger.error(f"SignUp Successfull..!! Failed to send welcome email: {str(e)}")
+    return {"access_token": access_token, "token_type": "bearer", **celery_task}

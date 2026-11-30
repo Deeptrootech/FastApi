@@ -1,7 +1,7 @@
 """
 pydantic User model
 """
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import Union
 from datetime import datetime
 
@@ -29,8 +29,7 @@ class UserResponse(UserBase):
     id: int
     created_at: Union[datetime, None] = None
 
-    class Config:
-        from_attributes = True  # allows Pydantic models to work seamlessly with SQLAlchemy models.
+    model_config = ConfigDict(from_attributes=True)
 
 
 # Schema for user login
