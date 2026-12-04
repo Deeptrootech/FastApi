@@ -14,13 +14,19 @@ router = APIRouter()
 
 
 @router.post("/auth/login")
-def login(payload: LoginUser, db=Depends(get_db)):
+def login(background_tasks: BackgroundTasks, payload: LoginUser, db=Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Email")
     if not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password")
-
+    email_service = EmailService()
+    background_tasks.add_task(
+        email_service.send_email,
+        to="dhaval.gojiya@trootech.com",
+        subject="Registration Successful",
+        body="You have successfully registered."
+    )
     access_token = create_jwt_access_token({"email": payload.email})
     return {"token": access_token}
 
