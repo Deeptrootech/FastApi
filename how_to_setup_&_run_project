@@ -1,0 +1,44 @@
+#================================================ SETUP ================================================
+
+#(1) Clone project:
+git clone <repository-url>
+cd appfastapi
+
+
+#(2) Configure environment variables:
+# Check .env and keep email credentials/secrets private.
+# Docker uses this database URL:
+DATABASE_URL=postgresql://postgres:postgres@database:5432/issue_tracking_db
+
+
+#(3) ----------- Terminal 1: Run application -----------
+# Build frontend, start PostgreSQL, run migrations, and start FastAPI:
+docker compose up --build
+
+
+#(4) Open project:
+http://localhost:8000
+
+# Swagger API documentation:
+http://localhost:8000/docs
+
+
+#(5) ----------- Optional: Run in background -----------
+docker compose up -d --build
+
+
+#(6) Check application logs:
+docker compose logs -f app
+
+
+#(7) Stop project:
+docker compose down
+
+
+#(8) Stop project and delete database data:
+# Use only when you want to reset the database.
+docker compose down -v
+
+
+#(9) Rebuild application after code changes:
+docker compose up -d --build app
